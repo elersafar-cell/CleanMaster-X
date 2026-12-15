@@ -1,3 +1,4 @@
+
 name: Build CleanMaster X APK
 
 on:
@@ -21,39 +22,51 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Locate Android SDK
+      - name: Configure Android SDK
         shell: bash
         run: |
-          echo "ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_ENV"
-          echo "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          echo "${ANDROID_HOME:-/usr/local/lib/android/sdk}/platform-tools" >> "$GITHUB_PATH"
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK/build-tools/35.0.0" >> "$GITHUB_PATH"
 
-      - name: Install Android SDK packages
+      - name: Accept licenses and install SDK packages
         shell: bash
         run: |
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+
           if [ ! -x "$SDKMANAGER" ]; then
-            echo "sdkmanager not found at $SDKMANAGER"
-            find "$SDK/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null || true
+            echo "Android SDK manager not found: $SDKMANAGER"
+            find "$SDK/cmdline-tools" -maxdepth 3 -type f -name sdkmanager -print 2>/dev/null || true
             exit 1
           fi
-          yes | "$SDKMANAGER" --licenses
-"$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Find Android project
+          for i in {1..100}; do printf 'y\n'; done | "$SDKMANAGER" --licenses
+
+          "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Locate Android project
         id: project
         shell: bash
         run: |
-          PROJECT_DIR="$(dirname "$(find . -name settings.gradle.kts -o -name settings.gradle | head -n 1)")"
-          if [ -z "$PROJECT_DIR" ] || [ "$PROJECT_DIR" = "." ]; then
-            PROJECT_DIR="."
-          fi
-          if [ ! -f "$PROJECT_DIR/gradlew" ]; then
-            echo "Gradle wrapper not found in $PROJECT_DIR"
-            find . -maxdepth 4 \( -name gradlew -o -name settings.gradle.kts -o -name settings.gradle \) -print
+          SETTINGS_FILE="$(find . -type f \( -name settings.gradle.kts -o -name settings.gradle \) -print -quit)"
+
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "Could not find Gradle settings file"
+            find . -maxdepth 4 -type f \( -name gradlew -o -name build.gradle -o -name build.gradle.kts \) -print
             exit 1
           fi
+
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+
+          if [ ! -f "$PROJECT_DIR/gradlew" ]; then
+            echo "Gradle wrapper not found in $PROJECT_DIR"
+            find . -maxdepth 5 -type f -name gradlew -print
+            exit 1
+          fi
+
           echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
 
       - name: Build debug APK
