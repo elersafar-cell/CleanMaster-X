@@ -39,7 +39,7 @@ jobs:
             exit 1
           fi
           yes | "$SDKMANAGER" --licenses
-          "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0"
+"$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0"
 
       - name: Find Android project
         id: project
