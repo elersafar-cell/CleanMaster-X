@@ -27,6 +27,33 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Extract app.zip
+        shell: bash
+        run: |
+          if [ ! -f app.zip ]; then
+            echo "ERROR: app.zip not found"
+            ls -la
+            exit 1
+          fi
+
+          mkdir -p /tmp/app-extract
+          unzip -oq app.zip -d /tmp/app-extract
+
+          APP_BUILD_FILE=$(find /tmp/app-extract -type f \( -name build.gradle.kts -o -name build.gradle \) -print -quit)
+
+          if [ -z "$APP_BUILD_FILE" ]; then
+            echo "ERROR: app Gradle file not found in ZIP"
+            find /tmp/app-extract -maxdepth 5 -type f
+            exit 1
+          fi
+
+          APP_DIR=$(dirname "$APP_BUILD_FILE")
+          mkdir -p app
+          cp -a "$APP_DIR"/. app/
+
+          echo "App files extracted:"
+          find app -maxdepth 5 -type f
+
       - name: Configure Android SDK
         shell: bash
         run: |
@@ -35,44 +62,54 @@ jobs:
           echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "$SDK/platform-tools" >> "$GITHUB_PATH"
 
-      - name: Accept licenses and install Android SDK
+      - name: Install Android SDK
         shell: bash
         run: |
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
 
           if [ ! -x "$SDKMANAGER" ]; then
-            echo "sdkmanager not found"
+            echo "ERROR: sdkmanager not found"
             find "$SDK/cmdline-tools" -name sdkmanager -type f
             exit 1
           fi
 
-          "$SDKMANAGER" --licenses < <(yes)
+          for i in {1..100}; do printf 'y\n'; done | "$SDKMANAGER" --licenses
+
           "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0"
 
-            - name: Check project files
+      - name: Check project files
         shell: bash
         run: |
-          echo "Checking project files..."
+          echo "Checking project..."
 
-          for file in \
-            settings.gradle.kts \
-            build.gradle.kts \
-            app/build.gradle.kts \
-            app/src/main/AndroidManifest.xml
-          do
+          for file in settings.gradle.kts build.gradle.kts app/build.gradle.kts app/build.gradle app/src/main/AndroidManifest.xml; do
             if [ -f "$file" ]; then
               echo "FOUND: $file"
             else
-              echo "MISSING: $file"
+              echo "NOT FOUND: $file"
             fi
           done
 
-          echo "Project directory contents:"
-          find . -maxdepth 5 -type f | sort
+          if [ ! -f settings.gradle.kts ] && [ ! -f settings.gradle ]; then
+            echo "ERROR: Gradle settings file missing"
+            exit 1
+          fi
+
+          if [ ! -f app/build.gradle.kts ] && [ ! -f app/build.gradle ]; then
+            echo "ERROR: App Gradle file missing"
+            exit 1
+          fi
+
+          if [ ! -f app/src/main/AndroidManifest.xml ]; then
+            echo "ERROR: AndroidManifest.xml missing"
+            exit 1
+          fi
 
       - name: Build APK
-        run: gradle --no-daemon assembleDebug
+        shell: bash
+        run: |
+          gradle --no-daemon assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
