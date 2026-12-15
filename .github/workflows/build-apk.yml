@@ -22,35 +22,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Extract app.zip
-        shell: bash
-        run: |
-          if [ ! -f app.zip ]; then
-            echo "ERROR: app.zip not found in repository root"
-            ls -la
-            exit 1
-          fi
-
-          mkdir -p /tmp/app-archive
-          unzip -q app.zip -d /tmp/app-archive
-
-          APP_BUILD_FILE="$(find /tmp/app-archive -type f \( -name build.gradle.kts -o -name build.gradle \) -print -quit)"
-
-          if [ -z "$APP_BUILD_FILE" ]; then
-            echo "ERROR: app build.gradle file not found inside app.zip"
-            find /tmp/app-archive -maxdepth 5 -type f
-            exit 1
-          fi
-
-          APP_DIR="$(dirname "$APP_BUILD_FILE")"
-          mkdir -p app
-          cp -a "$APP_DIR"/. app/
-
-          if [ ! -f app/src/main/AndroidManifest.xml ]; then
-            echo "ERROR: AndroidManifest.xml not found"
-            find app -maxdepth 5 -type f
-            exit 1
-          fi
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
       - name: Configure Android SDK
         shell: bash
@@ -60,50 +35,31 @@ jobs:
           echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "$SDK/platform-tools" >> "$GITHUB_PATH"
 
-      - name: Accept licenses and install SDK
+      - name: Accept licenses and install Android SDK
         shell: bash
         run: |
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
 
           if [ ! -x "$SDKMANAGER" ]; then
-            echo "ERROR: sdkmanager not found"
+            echo "sdkmanager not found"
             find "$SDK/cmdline-tools" -name sdkmanager -type f
             exit 1
           fi
 
-          set +o pipefail
-          yes | "$SDKMANAGER" --licenses
-          LICENSE_STATUS=$?
-          set -o pipefail
-
-          if [ "$LICENSE_STATUS" -ne 0 ]; then
-            echo "ERROR: Android licenses could not be accepted"
-            exit 1
-          fi
-
+          "$SDKMANAGER" --licenses < <(yes)
           "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Check Gradle project
+      - name: Check project files
         shell: bash
         run: |
-          if [ ! -f settings.gradle.kts ] && [ ! -f settings.gradle ]; then
-            echo "ERROR: Gradle settings file not found in repository root"
-            ls -la
-            exit 1
-          fi
-
-          if [ ! -f gradlew ]; then
-            echo "ERROR: gradlew not found in repository root"
-            ls -la
-            exit 1
-          fi
+          test -f settings.gradle.kts
+          test -f build.gradle.kts
+          test -f app/build.gradle.kts
+          test -f app/src/main/AndroidManifest.xml
 
       - name: Build APK
-        shell: bash
-        run: |
-          chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+        run: gradle --no-daemon assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
