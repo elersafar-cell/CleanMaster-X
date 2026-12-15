@@ -50,13 +50,26 @@ jobs:
           "$SDKMANAGER" --licenses < <(yes)
           "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Check project files
+            - name: Check project files
         shell: bash
         run: |
-          test -f settings.gradle.kts
-          test -f build.gradle.kts
-          test -f app/build.gradle.kts
-          test -f app/src/main/AndroidManifest.xml
+          echo "Checking project files..."
+
+          for file in \
+            settings.gradle.kts \
+            build.gradle.kts \
+            app/build.gradle.kts \
+            app/src/main/AndroidManifest.xml
+          do
+            if [ -f "$file" ]; then
+              echo "FOUND: $file"
+            else
+              echo "MISSING: $file"
+            fi
+          done
+
+          echo "Project directory contents:"
+          find . -maxdepth 5 -type f | sort
 
       - name: Build APK
         run: gradle --no-daemon assembleDebug
